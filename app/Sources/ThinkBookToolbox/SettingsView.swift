@@ -11,7 +11,6 @@ struct SettingsView: View {
     var body: some View {
         TabView {
             GeneralSettings().tabItem { Label("General", systemImage: "gearshape") }
-            KeyboardSettings().tabItem { Label("Keyboard", systemImage: "keyboard") }
             PowerSettings().tabItem { Label("Battery", systemImage: "battery.75percent") }
         }
         .frame(width: 460)
@@ -27,7 +26,6 @@ private struct GeneralSettings: View {
         Form {
             Section {
                 Toggle("Launch at login", isOn: Binding(get: { model.launchAtLogin }, set: model.setLaunchAtLogin))
-                Toggle("Re-apply power mode at launch", isOn: $model.reapplyPerformanceAtLaunch)
                 Picker("Panel appearance", selection: $panelAppearance) {
                     ForEach(PanelAppearance.allCases) { Text($0.title).tag($0.rawValue) }
                 }
@@ -37,14 +35,9 @@ private struct GeneralSettings: View {
                 LabeledContent("Version") {
                     Text(verbatim: Updater.currentVersion).monospacedDigit()
                 }
-                HStack {
-                    Spacer()
-                    Button("Check for Updates…") { model.checkForUpdates(userInitiated: true) }
-                        .glassButtonStyle()
-                        .disabled(model.updating)
-                }
+
             } header: {
-                Text("Updates")
+                Text("ThinkBook 21D1 local build")
             }
         }
         .formStyle(.grouped)
@@ -103,9 +96,10 @@ private struct PowerSettings: View {
                 if let v = model.state.conservationMode {
                     Toggle(isOn: Binding(get: { v }, set: model.setConservation)) {
                         Text("Conservation mode")
-                        Text("Stops charging at about 80%")
+                        Text("Charge ceiling is controlled by Lenovo firmware")
                     }
-                    .help(Text("Stops charging at about 80% to extend battery life"))
+                    .help(Text("Charge ceiling is controlled by Lenovo firmware"))
+                    .disabled(!model.writesEnabled)
                 }
                 if let v = model.state.rapidCharge {
                     Toggle(isOn: Binding(get: { v }, set: model.setRapidCharge)) {
@@ -113,6 +107,7 @@ private struct PowerSettings: View {
                         Text("Turns conservation mode off")
                     }
                     .help(Text("Faster charging; turns conservation mode off"))
+                    .disabled(!model.writesEnabled)
                 }
                 if let usb = model.state.alwaysOnUSB {
                     Toggle(isOn: Binding(get: { usb }, set: model.setAlwaysOnUSB)) {

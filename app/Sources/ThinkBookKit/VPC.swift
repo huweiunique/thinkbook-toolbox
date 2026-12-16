@@ -3,7 +3,7 @@ import IOKit
 
 /// Raw access to ThinkBookVPC.kext. Values must match kext/ThinkBookVPC.hpp.
 public enum VPCMethod: UInt32, CaseIterable, Sendable {
-    case GBMD = 0, SBMC = 1, HALS = 2, SALS = 3, DYTC = 4, KBLC = 5, WMSK = 6
+    case GBMD = 0, SBMC = 1, HALS = 2, SALS = 3, DYTC = 4, KBLC = 5, WMSK = 6, CPU_TEMP = 7
 
     public var name: String { String(describing: self) }
 }
@@ -43,11 +43,15 @@ func hex<T: BinaryInteger>(_ v: T) -> String { "0x" + String(UInt32(truncatingIf
 
 public final class VPCConnection {
     private var connect: io_connect_t = 0
+    public let writesEnabled: Bool
 
     public init() throws {
-        let service = IOServiceGetMatchingService(kIOMainPortDefault, IOServiceMatching("local_thinkbook_VPC"))
+        let service = IOServiceGetMatchingService(kIOMainPortDefault, IOServiceMatching("local_thinkbook21d1_VPC"))
         guard service != 0 else { throw VPCError.driverNotLoaded }
         defer { IOObjectRelease(service) }
+        guard let writeFlag = IORegistryEntryCreateCFProperty(service, "TB21D1WritesEnabled" as CFString, kCFAllocatorDefault, 0)?.takeRetainedValue() as? NSNumber
+        else { throw VPCError.driverNotLoaded }
+        writesEnabled = writeFlag.boolValue
         let kr = IOServiceOpen(service, mach_task_self_, 0, &connect)
         guard kr == KERN_SUCCESS else { throw VPCError.openFailed(kr) }
     }

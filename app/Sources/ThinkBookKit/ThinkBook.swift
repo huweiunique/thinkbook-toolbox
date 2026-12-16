@@ -68,8 +68,6 @@ public final class ThinkBook {
     // DYTC
     static let dytcQuery: UInt32 = 0
     static let dytcGet: UInt32 = 2
-    static let dytcReset: UInt32 = 0x1FF
-    static let dytcFuncCQL: UInt32 = 0x1
     static let dytcFuncMMC: UInt32 = 0xB
     static let dytcModePerform: UInt32 = 0x2
     static let dytcModeLowPower: UInt32 = 0x3
@@ -84,9 +82,22 @@ public final class ThinkBook {
 
     public init() throws {
         vpc = try VPCConnection()
-        if vpc.has(.KBLC), let r = try? vpc.call(.KBLC, 0x1), r & 1 == 1 {
-            let t = (r >> 1) & 0xF
-            if t == Self.kblTristate || t == Self.kblTristateAuto { kblType = t }
+    }
+
+    public var writesEnabled: Bool { vpc.writesEnabled }
+
+    private func requireWrites() throws {
+        guard writesEnabled else { throw VPCError.unsupported(L("Firmware writes in diagnostic mode")) }
+    }
+
+    private static func mode(from status: UInt32) -> PerformanceMode? {
+        let function = (status >> 8) & 0xF
+        let mode = (status >> 12) & 0xF
+        switch (function, mode) {
+        case (0xB, 2), (7, _): return .extremePerformance
+        case (0xB, 3), (8, _): return .batterySaving
+        case (0, 0xF): return .intelligentCooling
+        default: return nil
         }
     }
 
@@ -126,11 +137,7 @@ public final class ThinkBook {
             s.dytcVersion = Int((q >> 28) & 0xF)
             if let g = try? vpc.call(.DYTC, Self.dytcGet) {
                 s.rawDYTC = g
-                switch (g >> 12) & 0xF {
-                case Self.dytcModePerform: s.performanceMode = .extremePerformance
-                case Self.dytcModeLowPower: s.performanceMode = .batterySaving
-                default: s.performanceMode = .intelligentCooling
-                }
+                s.performanceMode = Self.mode(from: g)
             }
         }
         return s
@@ -139,17 +146,24 @@ public final class ThinkBook {
     // MARK: - Battery
 
     public func setConservationMode(_ on: Bool) throws {
-        if on, let gbmd = try? vpc.call(.GBMD), gbmd & Self.bmRapidCharge != 0 {
-            try vpc.call(.SBMC, 0x08) // rapid charge off first
-        }
-        try vpc.call(.SBMC, on ? 0x03 : 0x05)
+        try setBatteryMode(on ? 0x03 : 0x05, bit: Self.bmConservation,
+                           opposite: Self.bmRapidCharge, on: on)
     }
 
     public func setRapidCharge(_ on: Bool) throws {
-        if on, let gbmd = try? vpc.call(.GBMD), gbmd & Self.bmConservation != 0 {
-            try vpc.call(.SBMC, 0x05) // conservation off first
+        try setBatteryMode(on ? 0x07 : 0x08, bit: Self.bmRapidCharge,
+                           opposite: Self.bmConservation, on: on)
+    }
+
+    private func setBatteryMode(_ command: UInt32, bit: UInt32, opposite: UInt32, on: Bool) throws {
+        try requireWrites()
+        let before = try vpc.call(.GBMD)
+        if (before & bit != 0) == on && (!on || before & opposite == 0) { return }
+        try vpc.call(.SBMC, command) // 21D1 firmware clears the opposite mode on enable.
+        let after = try vpc.call(.GBMD)
+        guard (after & bit != 0) == on, !on || after & opposite == 0 else {
+            throw VPCError.unsupported(L("Battery mode change was not confirmed by firmware"))
         }
-        try vpc.call(.SBMC, on ? 0x07 : 0x08)
     }
 
     // MARK: - Keyboard / USB
@@ -170,22 +184,28 @@ public final class ThinkBook {
     // MARK: - Performance (Intelligent Cooling)
 
     public func setPerformanceMode(_ mode: PerformanceMode) throws {
+        try requireWrites()
         let q = try vpc.call(.DYTC, Self.dytcQuery)
         guard (q >> 8) & 1 == 1 else { throw VPCError.unsupported(L("DYTC performance control")) }
-
-        if mode == .intelligentCooling {
-            try vpc.call(.DYTC, Self.dytcReset)
-            return
-        }
-        let perf = mode == .extremePerformance ? Self.dytcModePerform : Self.dytcModeLowPower
         let current = try vpc.call(.DYTC, Self.dytcGet)
-        let inCQL = (current >> 8) & 0xF == Self.dytcFuncCQL
-
-        // Same dance as Linux ideapad-laptop: lift CQL ("lap mode") while switching.
-        if inCQL { try vpc.call(.DYTC, Self.dytcSet(Self.dytcFuncCQL, Self.dytcModeBalance, false)) }
-        defer {
-            if inCQL { _ = try? vpc.call(.DYTC, Self.dytcSet(Self.dytcFuncCQL, Self.dytcModeBalance, true)) }
+        if Self.mode(from: current) == mode { return }
+        // Do not clear active firmware overrides; report them rather than resetting all of DYTC.
+        let function = (current >> 8) & 0xF
+        let overrideFlags: UInt32 = 0x17FC0000 // modes other than standard and MMC
+        guard (function == 0 || function == Self.dytcFuncMMC),
+              current & overrideFlags == 0 else {
+            throw VPCError.unsupported(L("Another Lenovo thermal policy is active"))
         }
-        try vpc.call(.DYTC, Self.dytcSet(Self.dytcFuncMMC, perf, true))
+        let requested: UInt32
+        switch mode {
+        case .batterySaving: requested = Self.dytcModeLowPower
+        case .intelligentCooling: requested = Self.dytcModeBalance
+        case .extremePerformance: requested = Self.dytcModePerform
+        }
+        try vpc.call(.DYTC, Self.dytcSet(Self.dytcFuncMMC, requested, true))
+        let actual = try vpc.call(.DYTC, Self.dytcGet)
+        guard Self.mode(from: actual) == mode else {
+            throw VPCError.unsupported(L("Performance mode change was not confirmed by firmware"))
+        }
     }
 }

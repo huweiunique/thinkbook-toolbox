@@ -23,12 +23,12 @@ public struct WidgetSnapshot: Codable, Equatable, Sendable {
 
     public init() {}
 
-    /// ~/Library/Application Support/ThinkBookToolbox/widget.json in the user's real home
+    /// ~/Library/Application Support/ThinkBook21D1Toolbox/widget.json in the user's real home
     /// (the widget's own HOME points into its sandbox container).
     public static var url: URL {
         let home = getpwuid(getuid()).flatMap { String(validatingCString: $0.pointee.pw_dir) } ?? NSHomeDirectory()
         return URL(fileURLWithPath: home)
-            .appendingPathComponent("Library/Application Support/ThinkBookToolbox/widget.json")
+            .appendingPathComponent("Library/Application Support/ThinkBook21D1Toolbox/widget.json")
     }
 
     public static func read() -> WidgetSnapshot? {

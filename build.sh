@@ -2,10 +2,20 @@
 # Builds ThinkBookVPC.kext, ThinkBookToolbox.app and tbctl into ./dist
 set -euo pipefail
 cd "$(dirname "$0")"
+if [[ "$(uname -s)" != Darwin ]] || ! command -v xcrun >/dev/null; then
+    echo "The 21D1 macOS artifacts require Xcode 26 and the macOS SDK; use tests/check-21d1.sh for host validation." >&2
+    exit 1
+fi
+SDK_VERSION=$(xcrun --sdk macosx --show-sdk-version)
+if [[ "${SDK_VERSION%%.*}" -lt 26 ]]; then
+    echo "Select Xcode 26 or newer (macOS SDK found: $SDK_VERSION)." >&2
+    exit 1
+fi
 rm -rf dist && mkdir -p dist
 
 echo "==> kext"
-make -C kext clean all
+make -C kext clean
+make -C kext all
 cp -R kext/build/ThinkBookVPC.kext dist/
 
 echo "==> app + tbctl"
@@ -42,11 +52,11 @@ cat > "$APP/Contents/Info.plist" <<'PLIST'
 	<key>CFBundleExecutable</key><string>ThinkBookToolbox</string>
 	<key>CFBundleIconFile</key><string>AppIcon</string>
 	<key>CFBundleIconName</key><string>AppIcon</string>
-	<key>CFBundleIdentifier</key><string>local.thinkbook.Toolbox</string>
+	<key>CFBundleIdentifier</key><string>local.thinkbook.TB21D1Toolbox</string>
 	<key>CFBundleName</key><string>ThinkBook Toolbox</string>
 	<key>CFBundlePackageType</key><string>APPL</string>
-	<key>CFBundleShortVersionString</key><string>2.0.0</string>
-	<key>CFBundleVersion</key><string>19</string>
+	<key>CFBundleShortVersionString</key><string>2.0.21</string>
+	<key>CFBundleVersion</key><string>1</string>
 	<key>NSAudioCaptureUsageDescription</key><string>Speaker tuning passes system audio through the ThinkBook speaker EQ before it reaches the built-in speakers. Nothing is recorded or saved.</string>
 	<key>LSMinimumSystemVersion</key><string>13.0</string>
 	<key>LSUIElement</key><true/>
@@ -76,7 +86,7 @@ cat > "$APPEX/Contents/Info.plist" <<PLIST
 	<key>CFBundleLocalizations</key><array><string>en</string><string>zh-Hans</string></array>
 	<key>CFBundleDisplayName</key><string>ThinkBook Toolbox</string>
 	<key>CFBundleExecutable</key><string>ThinkBookWidget</string>
-	<key>CFBundleIdentifier</key><string>local.thinkbook.Toolbox.Widget</string>
+	<key>CFBundleIdentifier</key><string>local.thinkbook.TB21D1Toolbox.Widget</string>
 	<key>CFBundleName</key><string>ThinkBookWidget</string>
 	<key>CFBundlePackageType</key><string>XPC!</string>
 	<key>CFBundleShortVersionString</key><string>$VERSION</string>
@@ -89,12 +99,12 @@ cat > "$APPEX/Contents/Info.plist" <<PLIST
 </dict>
 </plist>
 PLIST
-codesign -f -s - -r='designated => identifier "local.thinkbook.Toolbox.Widget"' \
+codesign -f -s - -r='designated => identifier "local.thinkbook.TB21D1Toolbox.Widget"' \
   --entitlements app/Widget/ThinkBookWidget.entitlements "$APPEX"
 
 # Ad-hoc signatures change with every build, and macOS ties privacy permissions (System Audio
 # Recording for speaker tuning) to the signature's requirement. Requiring only the bundle id keeps
 # the permission across updates.
-codesign -f -s - -r='designated => identifier "local.thinkbook.Toolbox"' "$APP"
+codesign -f -s - -r='designated => identifier "local.thinkbook.TB21D1Toolbox"' "$APP"
 codesign -f -s - dist/tbctl
 echo "Done: $(ls dist)"
