@@ -1,0 +1,65 @@
+name: ThinkBook 21D1 Intel build-only
+on:
+  push:
+    branches: [ci/21d1-xcode26-verify]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: macos-26-intel
+    timeout-minutes: 20
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
+    steps:
+      - name: Verify Intel Xcode 26.6
+        run: |
+          test "$(uname -m)" = x86_64
+          test -d "$DEVELOPER_DIR"
+          xcodebuild -version
+          xcodebuild -version | grep -Fx 'Build version 17F113'
+          xcrun --sdk macosx --show-sdk-version
+      - name: Check out pinned upstream v2.0.0
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: pandariayu/thinkbook-toolbox
+          ref: 25b7c4c3a420f4f8bf99d64b299f4db0d0e9d0cb
+          path: upstream
+          persist-credentials: false
+      - name: Build pristine upstream (no installer)
+        working-directory: upstream
+        run: bash build.sh
+      - name: Check out pinned 21D1 candidate
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: 61852a75c22767f850a12a20e33c13c0dd404131
+          path: candidate
+          persist-credentials: false
+      - name: Check candidate policy and build (no installer)
+        working-directory: candidate
+        run: |
+          bash tests/check-21d1.sh
+          bash build.sh
+      - name: Inspect build outputs and embedded widget entitlements
+        run: |
+          set -euo pipefail
+          for src in upstream candidate; do
+            app="$src/dist/ThinkBookToolbox.app"
+            widget="$app/Contents/PlugIns/ThinkBookWidget.appex"
+            for binary in "$src/dist/ThinkBookVPC.kext/Contents/MacOS/ThinkBookVPC" "$src/dist/tbctl" "$app/Contents/MacOS/ThinkBookToolbox" "$widget/Contents/MacOS/ThinkBookWidget"; do
+              echo "Checking $binary"
+              xcrun lipo -verify_arch x86_64 "$binary"
+              file "$binary"
+            done
+            codesign --verify --deep --strict "$app"
+            codesign --verify --strict "$src/dist/tbctl"
+            codesign -d --entitlements :- "$widget" > "$RUNNER_TEMP/$src-widget.plist"
+          done
+          python3 - <<'PY'
+          import os, plistlib
+          from pathlib import Path
+          p = Path(os.environ['RUNNER_TEMP']) / 'candidate-widget.plist'
+          embedded = plistlib.loads(p.read_bytes())
+          expected = plistlib.loads(Path('candidate/app/Widget/ThinkBookWidget.entitlements').read_bytes())
+          assert embedded == expected, (embedded, expected)
+          print("Candidate signed widget has the expected read-only entitlement; live widget not tested.")
+          PY
