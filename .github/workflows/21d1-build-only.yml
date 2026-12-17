@@ -47,7 +47,11 @@ jobs:
             widget="$app/Contents/PlugIns/ThinkBookWidget.appex"
             for binary in "$src/dist/ThinkBookVPC.kext/Contents/MacOS/ThinkBookVPC" "$src/dist/tbctl" "$app/Contents/MacOS/ThinkBookToolbox" "$widget/Contents/MacOS/ThinkBookWidget"; do
               echo "Checking $binary"
-              xcrun lipo -verify_arch x86_64 "$binary"
+              archs="$(xcrun lipo -archs "$binary")"
+              case " $archs " in
+                *" x86_64 "*) ;;
+                *) echo "Missing x86_64 slice in $binary (found: $archs)" >&2; exit 1 ;;
+              esac
               file "$binary"
             done
             codesign --verify --deep --strict "$app"
