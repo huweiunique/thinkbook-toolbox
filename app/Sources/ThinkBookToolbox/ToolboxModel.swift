@@ -40,32 +40,14 @@ final class ToolboxModel: ObservableObject {
     }
 
     init() {
-        reapplyPerformanceAtLaunch = UserDefaults.standard.bool(forKey: "reapplyPerformance")
+        reapplyPerformanceAtLaunch = false
         syncMuteKeys = UserDefaults.standard.object(forKey: "syncMuteKeys") as? Bool ?? true
         connect()
-        if reapplyPerformanceAtLaunch,
-           let raw = UserDefaults.standard.string(forKey: "performanceMode"),
-           let mode = PerformanceMode(rawValue: raw) {
-            setPerformance(mode)
-        }
         refresh()
         timer = Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak self] _ in
             Task { @MainActor in self?.refresh() }
         }
-        startHotkeyPopups()
 
-        speakerProfile = SpeakerProfile(rawValue: UserDefaults.standard.string(forKey: "speakerProfile") ?? "") ?? .dynamic
-        // The short-lived per-app Auto mode was folded into the adaptive Dynamic mode.
-        if UserDefaults.standard.bool(forKey: "speakerAuto") { speakerProfile = .dynamic }
-        UserDefaults.standard.removeObject(forKey: "speakerAuto")
-        applySpeakerProfile()
-        speakerEQ.onStatus = { [weak self] s in self?.speakerStatus = s }
-        speakerEQ.onDynamicContent = { [weak self] c in self?.dynamicContent = c }
-        speakerOutputIsBuiltIn = speakerEQ.outputIsBuiltInSpeakers
-        speakerEQ.onOutputChange = { [weak self] v in self?.speakerOutputIsBuiltIn = v }
-        speakerTuning = UserDefaults.standard.bool(forKey: "speakerTuning")
-        speakerEQ.setEnabled(speakerTuning)   // didSet does not run inside init
-        startUpdateChecks()
     }
 
     // MARK: Speaker tuning (Dolby replacement)
@@ -192,6 +174,7 @@ final class ToolboxModel: ObservableObject {
     private var lastWidgetReload = Date.distantPast
 
     var isConnected: Bool { device != nil }
+    var writesEnabled: Bool { device?.writesEnabled == true }
 
     func connect() {
         do {

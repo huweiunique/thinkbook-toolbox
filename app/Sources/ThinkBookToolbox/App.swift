@@ -10,9 +10,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // Debug: `--snapshot-drivers <file.png>` / `--snapshot-menu <file.png>` render the Drivers
         // window or the menu bar panel to a PNG and quit (add `-AppleLanguages "(zh-Hans)"` to check
         // a translation). Quit the running app first: the panel's model starts speaker tuning.
-        if let i = args.firstIndex(of: "--snapshot-drivers"), i + 1 < args.count {
-            snapshot(DriversView(), size: NSSize(width: 640, height: 900), to: args[i + 1]); return
-        }
         if let i = args.firstIndex(of: "--snapshot-settings"), i + 1 < args.count {
             snapshot(SettingsView().environmentObject(ToolboxModel()), size: NSSize(width: 460, height: 420), to: args[i + 1]); return
         }
@@ -45,14 +42,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
             return
         }
-        guard args.contains("--drivers") else { return }
-        let w = NSWindow(contentViewController: NSHostingController(rootView: DriversView()))
-        w.title = L("ThinkBook Drivers")
-        w.isReleasedWhenClosed = false
-        w.center()
-        w.makeKeyAndOrderFront(nil)
-        NSApp.activate(ignoringOtherApps: true)
-        driversWindow = w
+
     }
 
     private func snapshot<V: View>(_ root: V, size: NSSize, to path: String) {
@@ -90,11 +80,6 @@ struct ThinkBookToolboxApp: App {
         }
         .menuBarExtraStyle(.window)
 
-        Window("ThinkBook Drivers", id: "drivers") {
-            DriversView()
-        }
-        .windowResizability(.contentSize)
-
         // ⌘, / "Settings…": general and rarely changed options (Apple HIG, "Settings").
         Settings {
             SettingsView().environmentObject(model)
@@ -122,8 +107,6 @@ struct ToolboxView: View {
                 }
             }
             performanceCard
-            soundCard
-            keyboardCard
             if let err = model.lastError {
                 Text(err).font(.caption).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true)
             }
@@ -168,20 +151,23 @@ struct ToolboxView: View {
             if let current = model.state.performanceMode {
                 ModeButtonRow(items: PerformanceMode.allCases, selected: current,
                               symbol: { $0.symbol }, title: { $0.title }, minHeight: 40) { model.setPerformance($0) }
+                .disabled(!model.writesEnabled)
             } else {
                 Text("Not available").foregroundStyle(.secondary)
             }
-            // Temperatures and fans together, below the modes.
-            if let s = model.sensors {
-                PanelDivider()
-                PanelRow(title: "Temperature", symbol: "thermometer.medium", color: .red, bold: false) {
-                    Text(verbatim: s.gpuTempC > 0 ? "CPU \(s.cpuTempC)°C · GPU \(s.gpuTempC)°C" : "CPU \(s.cpuTempC)°C")
-                        .monospacedDigit().foregroundStyle(.secondary)
-                }
-                PanelRow(title: "Fans", symbol: "fan.fill", color: .teal, bold: false) {
-                    Text(verbatim: [s.fan1RPM, s.fan2RPM].map(rpm).joined(separator: " · "))
-                        .monospacedDigit().foregroundStyle(.secondary)
-                }
+            if !model.writesEnabled {
+                Text("Diagnostic mode: firmware controls are disabled").foregroundStyle(.secondary)
+            }
+            PanelDivider()
+            let cpu = model.sensors?.cpuTempC.map { "\($0)°C" } ?? "—"
+            let gpu = model.sensors?.gpuTempC.map { "\($0)°C" } ?? "—"
+            PanelRow(title: "Temperature", symbol: "thermometer.medium", color: .red, bold: false) {
+                Text(verbatim: "CPU \(cpu) · GPU \(gpu)").monospacedDigit().foregroundStyle(.secondary)
+            }
+            PanelRow(title: "Fans", symbol: "fan.fill", color: .teal, bold: false) {
+                Text(verbatim: [model.sensors?.fan1RPM, model.sensors?.fan2RPM]
+                    .map { $0.map(rpm) ?? "—" }.joined(separator: " · "))
+                    .monospacedDigit().foregroundStyle(.secondary)
             }
         }
     }
@@ -255,17 +241,6 @@ struct ToolboxView: View {
     /// icon buttons on the right.
     private var footer: some View {
         HStack(spacing: 8) {
-            Button {
-                // Close the menu bar panel first so it doesn't sit on top of the Drivers window.
-                // (`dismiss` does not close a MenuBarExtra panel; closing its window does, and
-                // clicking the menu bar icon opens it again as usual.)
-                NSApp.windows.first { $0.className.contains("MenuBarExtra") }?.close()
-                openWindow(id: "drivers")
-                NSApp.activate(ignoringOtherApps: true)
-            } label: {
-                Label("Drivers", systemImage: "wrench.and.screwdriver").fixedSize()
-            }
-            .buttonStyle(PanelCapsuleButtonStyle())
             Spacer(minLength: 8)
             Group {
                 OpenSettingsButton(iconOnly: true)

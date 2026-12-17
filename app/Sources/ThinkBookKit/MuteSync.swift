@@ -134,7 +134,7 @@ public final class KextEventListener {
         /// GameZone WMI notifications (kext 1.3.0+), recorded only.
         case gameZone
 
-        var serviceClass: String { self == .vpc ? "local_thinkbook_VPC" : "local_thinkbook_WMIU" }
+        var serviceClass: String { self == .vpc ? "local_thinkbook21d1_VPC" : "local_thinkbook_WMIU" }
         /// The property that tells the two WMIU instances (special keys / GameZone) apart.
         var counterProperty: String {
             switch self {

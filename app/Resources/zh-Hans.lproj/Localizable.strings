@@ -244,3 +244,7 @@
 "Panel appearance" = "面板外观";
 "Dark" = "深色";
 "Light" = "浅色";
+
+"ThinkBook 21D1 local build" = "ThinkBook 21D1 本地版";
+"Diagnostic mode: firmware controls are disabled" = "诊断模式：暂不写入固件设置";
+"Charge ceiling is controlled by Lenovo firmware" = "充电上限由联想固件决定";
